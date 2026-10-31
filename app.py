@@ -10,10 +10,10 @@ OIDC 用户登录系统 (Python Flask版本)
 import os
 import json
 import secrets
-import base64
 from urllib.parse import urlencode, urlparse
 from flask import Flask, session, redirect, request, render_template_string, url_for, jsonify
 import requests
+import jwt
 
 from config import OIDC_CONFIG, SESSION_CONFIG, APP_CONFIG, CACHE_DIR, LOGS_DIR
 from OIDCConfig import OIDCConfig
@@ -43,21 +43,45 @@ def get_oidc_config() -> OIDCConfig:
     )
 
 
-def parse_id_token(id_token: str) -> dict:
-    """解析ID Token"""
+# 按 jwks_uri 缓存 PyJWKClient，避免每次回调都重新拉取 JWKS
+_JWKS_CLIENTS = {}
+
+
+def verify_id_token(id_token: str, client_id: str, issuer: str,
+                    jwks_uri: str, nonce: str = None) -> dict:
+    """
+    校验 ID Token：签名（RS256，按 header 中的 kid 匹配 JWKS 公钥）
+    以及 iss / aud / exp 等声明；并校验 nonce 防重放。
+
+    Raises:
+        ValueError: 校验失败时抛出，调用方不得使用未通过校验的 claims
+    """
+    if not jwks_uri:
+        raise ValueError('Well-Known配置缺少 jwks_uri')
+
+    jwks_client = _JWKS_CLIENTS.get(jwks_uri)
+    if jwks_client is None:
+        jwks_client = jwt.PyJWKClient(jwks_uri, cache_keys=True)
+        _JWKS_CLIENTS[jwks_uri] = jwks_client
+
     try:
-        parts = id_token.split('.')
-        if len(parts) >= 2:
-            # 添加填充
-            payload = parts[1]
-            padding = 4 - len(payload) % 4
-            if padding != 4:
-                payload += '=' * padding
-            decoded = base64.urlsafe_b64decode(payload)
-            return json.loads(decoded)
-    except Exception:
-        pass
-    return {}
+        # 按 ID Token header 中的 kid 精确取签名公钥
+        signing_key = jwks_client.get_signing_key_from_jwt(id_token)
+        claims = jwt.decode(
+            id_token,
+            signing_key.key,
+            algorithms=['RS256'],
+            audience=client_id,
+            issuer=issuer,
+            options={'require': ['exp', 'iat', 'aud', 'iss']},
+        )
+    except jwt.PyJWTError as e:
+        raise ValueError(f'签名或声明校验失败: {str(e)}')
+
+    if nonce and claims.get('nonce') != nonce:
+        raise ValueError('nonce 不匹配')
+
+    return claims
 
 
 def render_error(message: str, debug_info: dict = None, code: int = 400):
@@ -566,17 +590,30 @@ def callback():
         from time import time
         session['token_expires'] = int(time()) + token_data['expires_in']
     
-    # 解析ID Token（如果存在）
+    # 校验并解析ID Token（如果存在）：必须验签，未通过校验的 claims 一律不使用
     user_info = {}
     if 'id_token' in token_data:
-        id_token_claims = parse_id_token(token_data['id_token'])
-        if id_token_claims:
-            user_info = id_token_claims
-            logger.info('ID Token claims parsed', {
-                'sub': user_info.get('sub', 'N/A'),
-                'iss': user_info.get('iss', 'N/A'),
-                'aud': user_info.get('aud', 'N/A'),
+        try:
+            id_token_claims = verify_id_token(
+                token_data['id_token'],
+                oidc_config.get_client_id(),
+                oidc_config.get_issuer(),
+                oidc_config.get_jwks_uri(),
+                session.get('oauth_nonce'),
+            )
+        except ValueError as e:
+            logger.error('ID Token verification failed', {
+                'error': str(e),
             })
+            return render_error(f'ID Token 校验失败: {str(e)}', {
+                'error': str(e),
+            }, 401)
+        user_info = id_token_claims
+        logger.info('ID Token verified', {
+            'sub': user_info.get('sub', 'N/A'),
+            'iss': user_info.get('iss', 'N/A'),
+            'aud': user_info.get('aud', 'N/A'),
+        })
     
     # 获取用户信息
     userinfo_endpoint = oidc_config.get_userinfo_endpoint()

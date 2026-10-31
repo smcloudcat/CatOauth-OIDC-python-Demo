@@ -1,3 +1,4 @@
 # OIDC Python项目依赖
 flask>=2.0.0
 requests>=2.25.0
+PyJWT[crypto]>=2.4.0
