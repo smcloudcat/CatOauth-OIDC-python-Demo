@@ -1,4 +1,5 @@
-# OIDC Python项目依赖
-flask>=2.0.0
-requests>=2.25.0
-PyJWT[crypto]>=2.4.0
+Flask>=2.0
+requests>=2.25
+
+# 可选：需要校验 ID Token 时安装（python_flask_demo.py 中的 verify_id_token）
+# PyJWT[crypto]>=2.0

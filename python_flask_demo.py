@@ -9,7 +9,7 @@
 运行：
     set CATOAUTH_CLIENT_ID=demo
     set CATOAUTH_REDIRECT_URI=http://127.0.0.1:8000/callback
-    python examples/python_flask_demo.py
+    python python_flask_demo.py
 
 对接须知（CatOauth 当前策略）：
 1. 公共客户端：无 client_secret，token_endpoint_auth_method=none，
