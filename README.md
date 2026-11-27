@@ -338,6 +338,27 @@ logger = Logger(enabled=False)
 - **配置缓存**: 文件系统
 - **日志系统**: 文件系统
 
+## 单文件 SDK 示例（sdk/python_flask_demo.py）
+
+[`sdk/python_flask_demo.py`](sdk/python_flask_demo.py) 是一个不依赖额外 OAuth SDK 的极简对接示例，演示：
+
+- PKCE（S256）生成与校验
+- 授权码流程（state 防 CSRF）
+- 授权码换令牌（公共客户端，无 client_secret）
+- 获取 `/oidc/userinfo` 与 `/api/me` 用户信息
+- ID Token 按 JWKS 验签（可选，需 PyJWT）
+
+运行：
+
+```bash
+pip install flask requests
+set CATOAUTH_CLIENT_ID=your-client-id
+set CATOAUTH_REDIRECT_URI=http://127.0.0.1:8000/callback
+python sdk/python_flask_demo.py
+```
+
+> CatOauth 开启 `enforce` 灰度后，`client_id` 需在 `oauth_clients` 表登记，且 `redirect_uri` 必须与登记值完全一致。
+
 ## 许可证
 
 MIT License
